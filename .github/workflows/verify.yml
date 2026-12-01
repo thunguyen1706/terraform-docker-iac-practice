@@ -1,0 +1,42 @@
+name: Verify Terraform and Docker
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - name: Check environment
+        run: |
+          terraform version
+          docker version
+          docker ps
+      - name: Initialize, format, and validate
+        run: |
+          terraform init -input=false
+          terraform fmt -check
+          terraform validate
+      - name: Plan and deploy
+        run: |
+          terraform plan -input=false -out=deploy.tfplan
+          terraform apply -input=false deploy.tfplan
+      - name: Verify shared network and mounted page
+        run: |
+          docker ps --filter network=iac-practice
+          docker network inspect iac-practice
+          docker inspect --format '{{json .Mounts}}' web
+          bash test.sh
+          echo "Test exit status: $?"
+      - name: Verify the second plan has no changes
+        run: terraform plan -input=false -detailed-exitcode
+      - name: Destroy
+        if: ${{ always() && hashFiles('terraform.tfstate') != '' }}
+        run: terraform destroy -input=false -auto-approve
